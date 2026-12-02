@@ -1,0 +1,18 @@
+{
+  "expo": {
+    "name": "Beauty Parlour",
+    "slug": "beauty-parlour-mobile",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "splash": {
+      "backgroundColor": "#FFF5F7"
+    },
+    "android": {
+      "package": "com.example.beautyparlour"
+    },
+    "ios": {
+      "bundleIdentifier": "com.example.beautyparlour"
+    }
+  }
+}
