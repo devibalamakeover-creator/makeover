@@ -1,6 +1,8 @@
+# Latest update: See INSTALL_AND_DELETE.md for PWA deployment and deletion migration.
+
 # WhatsApp Mobile V4 — read first
 
-Existing V3 installation: stop Expo and replace ONLY App.js in D:\kalai\makeover. Keep .env, package files, database and ProductCatalogue.js. No new SQL needed for this WhatsApp change. Previously missing RPCs must already be installed. Restart with npx expo start --tunnel --clear. Header: WHATSAPP MOBILE V4. On Android/iOS, booking confirmation and payment reminders try the installed WhatsApp app first, then the HTTPS link if unavailable. On desktop browser, WhatsApp Web may require login. Staff must press Send in WhatsApp; no automated delivery or delivery tracking. Customer consent, valid number, verified booking price and configured parlour address are still required. Device and live database tests not performed. Full source and earlier migrations included for reference.
+Existing V3 installation: stop Expo and replace ONLY App.js in D:\kalai\makeover. Keep .env, package files, database and ProductCatalogue.js. No new SQL needed for this WhatsApp change. Previously missing RPCs must already be installed. Restart with npx expo start --tunnel --clear. On Android/iOS, booking confirmation and payment reminders try the installed WhatsApp app first, then the HTTPS link if unavailable. On desktop browser, WhatsApp Web may require login. Staff must press Send in WhatsApp; no automated delivery or delivery tracking. Customer consent, valid number, verified booking price and configured parlour address are still required. Device and live database tests not performed. Full source and earlier migrations included for reference.
 
 # Makeover – WhatsApp Update
 

@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useRef } from 'react';
 import {
   SafeAreaView, View, Text, TextInput, TouchableOpacity,
-  ScrollView, StyleSheet, Alert, ActivityIndicator, Platform, Linking, Modal
+  ScrollView, StyleSheet, Alert, ActivityIndicator, Platform, Linking, Modal, Image
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import ProductCatalogue from './ProductCatalogue';
@@ -30,6 +30,27 @@ const tabs = ['Home', 'Customers', 'Services', 'Bookings', 'Products', 'Payments
   function Card({children, style}) { return <View style={[styles.card, style]}>{children}</View>; }
   function Heading({children}) { return <Text style={styles.heading}>{children}</Text>; }
 
+function InstallAppButton() {
+  const [installed, setInstalled] = useState(false);
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    const refresh = () => setInstalled(window.makeoverInstall?.isInstalled() || window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true);
+    refresh();
+    window.addEventListener('makeover-install-change', refresh);
+    return () => window.removeEventListener('makeover-install-change', refresh);
+  }, []);
+  if (Platform.OS !== 'web' || installed) return null;
+  return <View style={styles.installWrap}>
+    <TouchableOpacity accessibilityRole="button" accessibilityLabel="Install App" activeOpacity={0.75} style={styles.installButton} onPress={() => {
+      if (window.makeoverInstall) window.makeoverInstall.install();
+      else notify('Install App', 'Open the deployed HTTPS website in Chrome, Edge or Safari to install the app.');
+    }}>
+      <Text style={styles.installIcon} accessibilityElementsHidden>⤓</Text>
+      <Text style={styles.installText}>Install App</Text>
+    </TouchableOpacity>
+  </View>;
+}
+
 export default function App() {
   const [session, setSession] = useState(null);
   const [ready, setReady] = useState(false);
@@ -48,7 +69,7 @@ export default function App() {
 function Login() {
   const [email,setEmail]=useState(''); const [password,setPassword]=useState(''); const [busy,setBusy]=useState(false); const [error,setError]=useState('');
   async function login(){ if(busy)return; setBusy(true);setError(''); try { const {data,error}=await supabase.auth.signInWithPassword({email:email.trim(),password});if(error)throw error;if(!data?.session?.access_token)throw new Error('Login session not generated.'); } catch(e){setError(e.message);}finally{setBusy(false);} }
-  return <SafeAreaView style={styles.safe}><ScrollView contentContainerStyle={{flexGrow:1,justifyContent:'center',padding:24}} keyboardShouldPersistTaps="handled"><View style={{width:'100%',maxWidth:420,alignSelf:'center'}}><Text style={styles.brand}>DEVIBALA MAKEOVER</Text><Text style={styles.subheading}>Sign in to your beauty parlour</Text><Card><Field label="Email" value={email} onChangeText={setEmail} keyboardType="email-address" placeholder="Email address"/><Text style={styles.label}>Password</Text><TextInput style={styles.input} secureTextEntry value={password} onChangeText={setPassword} autoCapitalize="none"/><Text accessibilityRole="alert" style={styles.deleteText}>{error}</Text><Button title={busy?'Signing in…':'Login'} onPress={login} disabled={busy}/></Card></View></ScrollView></SafeAreaView>;
+  return <SafeAreaView style={styles.safe}><ScrollView contentContainerStyle={{flexGrow:1,justifyContent:'center',padding:24}} keyboardShouldPersistTaps="handled"><View style={{width:'100%',maxWidth:420,alignSelf:'center'}}><Image source={require('./assets/brand-logo.png')} style={styles.loginLogo} accessibilityLabel="Devibala Makeover logo"/><Text style={styles.brand}>DEVIBALA MAKEOVER</Text><Text style={styles.subheading}>Sign in to your beauty parlour</Text><Card><Field label="Email" value={email} onChangeText={setEmail} keyboardType="email-address" placeholder="Email address"/><Text style={styles.label}>Password</Text><TextInput style={styles.input} secureTextEntry value={password} onChangeText={setPassword} autoCapitalize="none"/><Text accessibilityRole="alert" style={styles.deleteText}>{error}</Text><Button title={busy?'Signing in…':'Login'} onPress={login} disabled={busy}/><InstallAppButton/></Card></View></ScrollView></SafeAreaView>;
 }
 function Workspace({userId}) {
   const [tab, setTab] = useState('Home');
@@ -258,16 +279,16 @@ function Workspace({userId}) {
     });
   }
 
-  async function deleteCustomer(id) {
-    if(loading || loadErrors.appointments || bookings.some(b=>b.customer_id===id)) return notify('Cannot delete','Customer has bookings or booking data is unavailable.');
-    notify('Delete customer?', 'This action cannot be undone.', [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Delete', style: 'destructive', onPress: async () => {
-        const { error } = await supabase.from('customers').delete().eq('id', id);
-        if (error) notify('Error', error.message); else loadData();
-      }}
-    ]);
+  function deleteRecord(kind,id) {
+    if(actionLock.current||loading)return;
+    const detail=kind==='payment'?'Only delete an incorrectly recorded payment, not an actual refund. Totals will be recalculated and an audit record retained.': 'This action cannot be undone. Linked bookings or payments must be resolved first.';
+    notify(`Delete ${kind}?`,detail,[{text:'Cancel',style:'cancel'},{text:'Delete',style:'destructive',onPress:()=>runAction(async()=>{
+      const {error}=await supabase.rpc('delete_makeover_record',{p_kind:kind,p_id:id});if(error)throw error;
+      if(kind==='customer'&&customerId===id)setCustomerId('');if(kind==='service'&&serviceId===id)setServiceId('');
+      await loadData();notify('Deleted',`${kind} deleted successfully.`);
+    })}]);
   }
+  function deleteCustomer(id){deleteRecord('customer',id);}
 
   const dateKey = value => new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date(value)).filter(p=>p.type!=='literal').reduce((o,p)=>({...o,[p.type]:p.value}),{});
   const indiaDay = value => { const d=dateKey(value); return `${d.year}-${d.month}-${d.day}`; };
@@ -297,14 +318,14 @@ function Workspace({userId}) {
   function financialNotice(){return <>{!totalsValid && <Text style={styles.deleteText}>Financial records unavailable or outdated. Do not rely on these totals.</Text>}{unknown>0&&<Text style={styles.itemMeta}>{unknown} historical booking(s) have no verified price and are excluded from totals. Reconcile historical records first.</Text>}</>;}
   function renderPayments(){return <><Heading>Pending fees · {totalsValid?money(pending/100):'Unavailable'}</Heading>{financialNotice()}
     {customers.map(c=>{const rows=billable.filter(b=>b.customer_id===c.id);if(!rows.length)return null;return <Card key={c.id}><Text style={styles.itemTitle}>{c.name}</Text><Text style={styles.itemMeta}>Total: {money(sum(rows.map(b=>cents(b.booked_amount)))/100)} · Paid: {money(sum(rows.map(b=>paidBy[b.id]||0))/100)}</Text><Text style={styles.price}>Pending: {money(sum(rows.map(pendingFor))/100)}</Text>{sum(rows.map(pendingFor))>0&&<Button title="WhatsApp payment reminder" disabled={actionBusy||!totalsValid||!!loadErrors.customers} onPress={()=>sharePending(c,rows)}/>}{rows.map(b=><View key={b.id} style={{marginTop:12}}><Text style={styles.itemTitle}>{b.services?.name||'Service'} · {b.appointment_date}</Text><Text style={styles.itemMeta}>Pending {money(pendingFor(b)/100)}</Text>{pendingFor(b)>0&&<><Field label="Amount received (₹)" value={paymentAmounts[b.id]||''} onChangeText={v=>setPaymentAmounts(old=>({...old,[b.id]:v}))} keyboardType="numeric"/><Button title="Record payment" disabled={actionBusy||!totalsValid} onPress={()=>collectPayment(b)}/></>}</View>)}</Card>;})}
-    <Heading>Collection history</Heading>{payments.map(p=><Card key={p.id}><Text style={styles.itemTitle}>{bookings.find(b=>b.id===p.appointment_id)?.customers?.name||'Customer'} · {money(p.amount)}</Text><Text style={styles.itemMeta}>{indiaDay(p.paid_at)}</Text><Button title="Correct payment" secondary disabled={actionBusy||!totalsValid} onPress={()=>editPayment(p)}/></Card>)}
+    <Heading>Collection history</Heading>{payments.map(p=><Card key={p.id}><Text style={styles.itemTitle}>{bookings.find(b=>b.id===p.appointment_id)?.customers?.name||'Customer'} · {money(p.amount)}</Text><Text style={styles.itemMeta}>{indiaDay(p.paid_at)}</Text><Button title="Correct payment" secondary disabled={actionBusy||!totalsValid} onPress={()=>editPayment(p)}/><Button title="Delete incorrect payment" secondary disabled={actionBusy} onPress={()=>deleteRecord('payment',p.id)}/></Card>)}
     </>;}
   function renderReports(){return <><Heading>Monthly revenue report</Heading>{financialNotice()}<Card><Text style={styles.itemMeta}>Monthly rows filter: {reportMonth||'All months'}</Text><Button title="Edit report filter" secondary onPress={()=>{setReportDraft(reportMonth);setReportEditing(true);}}/>{reportEditing&&<><Field label="Month (YYYY-MM, blank for all)" value={reportDraft} onChangeText={setReportDraft}/><Button title="Apply filter" onPress={()=>{if(reportDraft&&!/^\d{4}-(0[1-9]|1[0-2])$/.test(reportDraft))return notify('Invalid month','Use YYYY-MM.');setReportMonth(reportDraft);setReportEditing(false);}}/><Button title="Cancel" secondary onPress={()=>setReportEditing(false)}/></>}</Card><Card><Text style={styles.itemTitle}>All-time average monthly revenue: {money(average/100)}</Text><Text style={styles.itemMeta}>Average over months with recorded earnings or collections, including current month. Earnings are completed service charges.</Text><Text style={styles.price}>Total collections: {money(collected/100)}</Text></Card>{months.filter(m=>!reportMonth||m===reportMonth).map(m=><Card key={m}><Text style={styles.itemTitle}>{m}</Text><Text style={styles.itemMeta}>Earnings: {money(monthMap[m].earned/100)}</Text><Text style={styles.price}>Collections: {money(monthMap[m].collected/100)}</Text></Card>)}<Heading>Pending payment report</Heading><Card><Text style={styles.price}>Total pending: {money(pending/100)}</Text></Card>{customers.map(c=>{const n=sum(billable.filter(b=>b.customer_id===c.id).map(pendingFor));return n>0?<Card key={c.id}><Text style={styles.itemTitle}>{c.name}</Text><Text style={styles.price}>{money(n/100)}</Text></Card>:null;})}</>;}
 
   function renderHome() {
     return <>
-      <Text style={styles.welcome}>Welcome back 👋</Text>
-      <Text style={styles.subheading}>Your parlour at a glance</Text>
+      <Card><Text style={styles.welcome}>Welcome back 👋</Text>
+      <Text style={styles.subheading}>Your parlour at a glance</Text><InstallAppButton/></Card>
       <View style={styles.statsRow}>
         <Card style={styles.statCard}><Text style={styles.statNumber}>{customers.length}</Text><Text style={styles.statLabel}>Customers</Text></Card>
         <Card style={styles.statCard}><Text style={styles.statNumber}>{todayBookings}</Text><Text style={styles.statLabel}>Today's bookings</Text></Card>
@@ -353,7 +374,7 @@ function Workspace({userId}) {
       </Card>
       <Heading>Available services ({services.length})</Heading>
       {services.map(s => <Card key={s.id}><View style={styles.itemRow}>
-        <Text style={[styles.itemTitle,{flex:1}]}>{s.name}</Text><Text style={styles.price}>₹{s.price}</Text><TouchableOpacity disabled={actionBusy||!!loadErrors.services} onPress={()=>editService(s)}><Text style={styles.price}>Edit</Text></TouchableOpacity>
+        <Text style={[styles.itemTitle,{flex:1}]}>{s.name}</Text><Text style={styles.price}>₹{s.price}</Text><TouchableOpacity disabled={actionBusy||!!loadErrors.services} onPress={()=>editService(s)}><Text style={styles.price}>Edit</Text></TouchableOpacity><TouchableOpacity disabled={actionBusy} onPress={()=>deleteRecord('service',s.id)}><Text style={styles.deleteText}>Delete</Text></TouchableOpacity>
       </View></Card>)}
       {!services.length && !loadErrors.services && <Text style={styles.empty}>Add your parlour services and prices.</Text>}
     </>;
@@ -387,7 +408,7 @@ function Workspace({userId}) {
         {b.status==='Booked'&&<Button title="Edit booking" secondary disabled={actionBusy||!totalsValid||!!loadErrors.customers||!!loadErrors.services} onPress={()=>editBooking(b)}/>}
         {b.booked_amount==null&&b.status!=='Cancelled'&&<Button title="Set verified booking amount" secondary disabled={actionBusy} onPress={()=>startPriceFix(b)}/>}
         {b.status==='Booked'&&<Button title="Send WhatsApp confirmation" disabled={actionBusy||!!loadErrors.appointments} onPress={()=>shareBooking(b)}/>}
-        {b.status==='Booked'&&<Button title="Mark completed" disabled={actionBusy} onPress={()=>completeBooking(b)}/>}
+        {b.status==='Booked'&&<Button title="Mark completed" disabled={actionBusy} onPress={()=>completeBooking(b)}/>}<Button title="Delete booking" secondary disabled={actionBusy} onPress={()=>deleteRecord('booking',b.id)}/>
       </Card>)}
       {!bookings.length && !loadErrors.appointments && <Text style={styles.empty}>No bookings yet.</Text>}
     </>;
@@ -396,7 +417,7 @@ function Workspace({userId}) {
   return <SafeAreaView style={styles.safe}>
     <StatusBar style="dark" />
     <View style={styles.header}>
-      <View><Text style={styles.brand}>DEVIBALA MAKEOVER</Text><Text style={styles.brandSub}>BEAUTY PARLOUR · WHATSAPP MOBILE V4</Text></View>
+      <View style={styles.navBrand}><Image source={require('./assets/brand-logo.png')} style={styles.navLogo} accessibilityLabel="Devibala Makeover logo"/><View style={{flex:1}}><Text style={styles.navBrandText}>DEVIBALA MAKEOVER</Text><Text style={styles.brandSub}>BEAUTY PARLOUR</Text></View></View>
       <View style={{flexDirection:'row',gap:12,alignItems:'center'}}><TouchableOpacity onPress={loadData} style={styles.refresh}><Text style={styles.refreshText}>↻</Text></TouchableOpacity><TouchableOpacity onPress={async()=>{const {error}=await supabase.auth.signOut();if(error)notify('Logout failed',error.message);}}><Text style={styles.deleteText}>Logout</Text></TouchableOpacity></View>
     </View>
     {!isSupabaseConfigured && <View style={styles.setupNotice}><Text style={styles.setupText}>Demo setup: add Supabase credentials in .env and run the SQL in supabase_schema.sql.</Text></View>}
@@ -444,6 +465,12 @@ const styles = StyleSheet.create({
   popupCard:{backgroundColor:COLORS.white,borderRadius:18,padding:20,width:"100%",maxWidth:370,gap:8},
   popupTitle:{fontSize:20,fontWeight:"800",color:COLORS.dark},
   safe:{flex:1,backgroundColor:COLORS.bg,paddingTop:Platform.OS==='android'?25:0},
+  installWrap:{width:'100%',marginTop:12},
+  loginLogo:{width:100,height:100,borderRadius:18,alignSelf:'center',marginBottom:16},
+  navBrand:{flex:1,minWidth:0,flexDirection:'row',alignItems:'center',gap:8,marginRight:8},navLogo:{width:44,height:44,borderRadius:9},navBrandText:{fontSize:16,fontWeight:'800',color:COLORS.dark},
+  installButton:{minHeight:48,width:'100%',borderWidth:1,borderColor:COLORS.primary,borderRadius:8,backgroundColor:COLORS.bg,flexDirection:'row',alignItems:'center',justifyContent:'center',gap:10},
+  installIcon:{fontSize:22,lineHeight:24,fontWeight:'700',color:COLORS.dark},
+  installText:{fontSize:16,fontWeight:'700',color:COLORS.dark},
   header:{paddingHorizontal:20,paddingVertical:16,backgroundColor:COLORS.white,flexDirection:'row',justifyContent:'space-between',alignItems:'center',borderBottomWidth:1,borderColor:COLORS.border},
   brand:{fontSize:22,fontWeight:'800',color:COLORS.dark}, brandSub:{fontSize:9,letterSpacing:2,color:COLORS.primary,fontWeight:'700',marginTop:2},
   refresh:{width:38,height:38,borderRadius:19,backgroundColor:COLORS.bg,alignItems:'center',justifyContent:'center'},refreshText:{fontSize:25,color:COLORS.primary},
