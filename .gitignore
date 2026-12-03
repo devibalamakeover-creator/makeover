@@ -1,11 +1,10 @@
 node_modules/
 .expo/
+.vercel/
+.netlify/
+dist/
+web-build/
 .env
-.env.local
+.env.*
+!.env.example
 supabase/.temp/
-
-# Local Netlify folder
-.netlify
-
-.vercel
-.env*
