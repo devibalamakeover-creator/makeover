@@ -72,7 +72,57 @@ function Login() {
   return <SafeAreaView style={styles.safe}><ScrollView contentContainerStyle={{flexGrow:1,justifyContent:'center',padding:24}} keyboardShouldPersistTaps="handled"><View style={{width:'100%',maxWidth:420,alignSelf:'center'}}><Image source={require('./assets/brand-logo.png')} style={styles.loginLogo} accessibilityLabel="Devibala Makeover logo"/><Text style={styles.brand}>DEVIBALA MAKEOVER</Text><Text style={styles.subheading}>Sign in to your beauty parlour</Text><Card><Field label="Email" value={email} onChangeText={setEmail} keyboardType="email-address" placeholder="Email address"/><Text style={styles.label}>Password</Text><TextInput style={styles.input} secureTextEntry value={password} onChangeText={setPassword} placeholder="Password" autoCapitalize="none"/><Text accessibilityRole="alert" style={styles.deleteText}>{error}</Text><Button title={busy?'Signing in…':'Login'} onPress={login} disabled={busy}/><InstallAppButton/></Card></View></ScrollView></SafeAreaView>;
 }
 function Workspace({userId}) {
-  const [tab, setTab] = useState('Home');
+  const routeToTab = {
+  '/': 'Home',
+  '/customers': 'Customers',
+  '/services': 'Services',
+  '/bookings': 'Bookings',
+  '/products': 'Products',
+  '/payments': 'Payments',
+  '/reports': 'Reports',
+};
+
+const tabToRoute = {
+  Home: '/',
+  Customers: '/customers',
+  Services: '/services',
+  Bookings: '/bookings',
+  Products: '/products',
+  Payments: '/payments',
+  Reports: '/reports',
+};
+
+const [tab, setTab] = useState(() => {
+  if (Platform.OS === 'web') {
+    return routeToTab[window.location.pathname] || 'Home';
+  }
+  return 'Home';
+});
+
+  // Keep the selected tab in sync with the browser URL (web only).
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+
+    const handlePopState = () => {
+      const currentTab = routeToTab[window.location.pathname] || 'Home';
+      setTab(currentTab);
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  // Update the tab and URL together. Native app navigation remains unchanged.
+  function handleTabChange(selectedTab) {
+    setTab(selectedTab);
+
+    if (Platform.OS === 'web') {
+      const route = tabToRoute[selectedTab];
+      if (route && window.location.pathname !== route) {
+        window.history.pushState({}, '', route);
+      }
+    }
+  }
   const [customers, setCustomers] = useState([]);
   const [services, setServices] = useState([]);
   const [bookings, setBookings] = useState([]);
@@ -273,7 +323,7 @@ function Workspace({userId}) {
       const saved = Array.isArray(data) ? data[0] : data;
       if (!saved?.id || saved.booked_amount == null) { await loadData(); throw Error('Booking response is missing the saved price. Check booking list before retrying.'); }
       setNote(''); setCustomerId(''); setServiceId('');
-      setTab('Bookings');
+      handleTabChange('Bookings');
       setBookingPopup({...saved, services:{name:services.find(s=>s.id===saved.service_id)?.name}});
       await loadData();
     });
@@ -452,7 +502,7 @@ function Workspace({userId}) {
       </View></View>
     </Modal>
     <View style={styles.nav}>
-      {tabs.map(t => <TouchableOpacity key={t} onPress={() => setTab(t)} style={styles.navItem}>
+      {tabs.map(t => <TouchableOpacity key={t} onPress={() => handleTabChange(t)} style={styles.navItem}>
         <Text style={[styles.navText, tab===t && styles.navTextActive]}>{t}</Text>
         {tab===t && <View style={styles.navDot} />}
       </TouchableOpacity>)}
